@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Fuel</title>
-<!-- fuel-v3b -->
+<!-- fuel-v4 -->
 <meta name="application-name" content="Fuel">
 <meta name="apple-mobile-web-app-title" content="Fuel">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -66,6 +66,7 @@
     .site-total-row { margin: 6px 0 10px; }
     .grades { gap: 8px 12px; }
     .all { margin-top: 16px; padding: 14px 16px; }
+    .deliveries { margin-top: 16px; }
     footer { margin-top: 18px; }
   }
   .card { background: var(--bg-card); border: 1px solid var(--line); border-radius: var(--radius);
@@ -101,6 +102,27 @@
     letter-spacing: .08em; text-transform: uppercase; }
   .all-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px 8px; }
   .all-grid .g .val { font-size: 20px; }
+  .deliveries { margin-top: 10px; }
+  .deliveries h2 { margin: 0 0 8px; font-size: 12px; color: var(--muted); font-weight: 650;
+    letter-spacing: .08em; text-transform: uppercase; }
+  .del-block { margin-bottom: 10px; }
+  .del-block h3 { margin: 0 0 6px; font-size: 11px; color: var(--muted); font-weight: 650;
+    letter-spacing: .06em; text-transform: uppercase; }
+  .del-site { background: var(--bg-elev); border: 1px solid var(--line); border-radius: var(--radius);
+    padding: 10px 12px; margin-bottom: 8px; }
+  .del-site h4 { margin: 0 0 6px; font-size: 13px; font-weight: 650; }
+  .del-row { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; align-items: start;
+    padding: 6px 0; border-top: 1px solid var(--line); }
+  .del-row:first-of-type { border-top: 0; padding-top: 0; }
+  .del-main { min-width: 0; }
+  .del-title { font-size: 14px; font-weight: 600; }
+  .del-title .litres { font-variant-numeric: tabular-nums; }
+  .del-meta { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .chip { display: inline-block; font-size: 10px; font-weight: 700; letter-spacing: .04em;
+    text-transform: uppercase; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+  .chip.scheduled { background: #17344f; color: #7dc4ff; }
+  .chip.arrived_unconfirmed { background: var(--amber-bg); color: var(--amber); }
+  .chip.delivered { background: #143326; color: var(--good); }
   footer { text-align: center; color: var(--muted); font-size: 11px; margin-top: 10px; }
   .refreshing .grand { opacity: .7; }
   .ptr { text-align: center; color: var(--muted); font-size: 11px; height: 0; overflow: hidden;
@@ -121,6 +143,11 @@
     <section class="all" id="all" hidden>
       <h2>All sites</h2>
       <div class="all-grid" id="allGrid"></div>
+    </section>
+    <section class="deliveries" id="deliveries" hidden>
+      <h2>Deliveries</h2>
+      <div id="delUpcoming"></div>
+      <div id="delDelivered"></div>
     </section>
     <footer>Live readings · 14-day average sales · refreshes every minute</footer>
   </div>
@@ -173,6 +200,104 @@ function dosSpan(d) {
 function adsFor(avgMap, site, grade) {
   const r = avgMap[site + ":" + grade];
   return r && r.litres_per_day != null ? Number(r.litres_per_day) : null;
+}
+const DEL_STATUS_LABEL = {
+  scheduled: "Scheduled",
+  arrived_unconfirmed: "Arrived, unconfirmed",
+  delivered: "Delivered"
+};
+function parseIso(s) {
+  if (!s) return null;
+  const d = new Date(s);
+  return isNaN(d) ? null : d;
+}
+function fmtDay(d) {
+  return new Intl.DateTimeFormat("en-US", {
+    timeZone: TZ, weekday: "short", month: "short", day: "numeric"
+  }).format(d);
+}
+function fmtDayTime(d) {
+  return fmtDay(d) + " " + fmtTime(d);
+}
+function renderDeliveries(rows, now) {
+  const sec = $("deliveries");
+  const upEl = $("delUpcoming");
+  const dnEl = $("delDelivered");
+  if (!sec) return;
+  const weekAgo = new Date(now.getTime() - 7 * 24 * 3600 * 1000);
+  const upcoming = [];
+  const delivered = [];
+  for (const r of rows || []) {
+    if (r.status === "drafted" || r.status === "cancelled") continue;
+    if (r.status === "delivered") {
+      const when = parseIso(r.delivered_confirmed_at) || parseIso(r.arrived_at_gauge) || parseIso(r.expected_date);
+      if (when && when < weekAgo) continue;
+      delivered.push(r);
+    } else if (r.status === "scheduled" || r.status === "arrived_unconfirmed") {
+      upcoming.push(r);
+    }
+  }
+  const statusRank = { arrived_unconfirmed: 0, scheduled: 1 };
+  const siteRank = Object.fromEntries(SITES.map((s, i) => [s.id, i]));
+  const gradeRank = Object.fromEntries(GRADES.map((g, i) => [g.id, i]));
+  const bySiteThenGrade = (a, b) =>
+    (siteRank[a.site] - siteRank[b.site]) ||
+    (gradeRank[a.grade] - gradeRank[b.grade]) ||
+    String(a.vendor || "").localeCompare(b.vendor || "");
+  upcoming.sort((a, b) => (statusRank[a.status] - statusRank[b.status]) || bySiteThenGrade(a, b));
+  delivered.sort((a, b) => {
+    const ta = (parseIso(a.delivered_confirmed_at) || parseIso(a.arrived_at_gauge) || 0);
+    const tb = (parseIso(b.delivered_confirmed_at) || parseIso(b.arrived_at_gauge) || 0);
+    return tb - ta || bySiteThenGrade(a, b);
+  });
+
+  function group(list) {
+    const out = [];
+    for (const s of SITES) {
+      const items = list.filter(r => r.site === s.id);
+      if (items.length) out.push({ site: s, items });
+    }
+    return out;
+  }
+  function rowHtml(r) {
+    const g = (GRADES.find(x => x.id === r.grade) || { label: r.grade }).label;
+    const amt = litres(r.litres_ordered) + " L";
+    const chip = `<span class="chip ${r.status}">${DEL_STATUS_LABEL[r.status] || r.status}</span>`;
+    const bits = [];
+    if (r.expected_date) {
+      const ed = parseIso(r.expected_date);
+      bits.push("Expected " + (ed ? fmtDay(ed) : r.expected_date) + (r.expected_window ? " · " + r.expected_window : ""));
+    } else if (r.expected_window) {
+      bits.push(r.expected_window);
+    }
+    const arr = parseIso(r.arrived_at_gauge);
+    if (arr) bits.push("Arrived " + fmtDayTime(arr));
+    const conf = parseIso(r.delivered_confirmed_at);
+    if (r.status === "delivered" && conf) bits.push("Confirmed " + fmtDayTime(conf));
+    if (r.status === "delivered") {
+      bits.push(r.vendor_ref ? ("BOL " + r.vendor_ref) : "BOL —");
+      if (r.litres_delivered != null && r.litres_delivered !== "") {
+        bits.push(litres(r.litres_delivered) + " L delivered");
+      }
+    }
+    return `<div class="del-row">
+      <div class="del-main">
+        <div class="del-title">${r.vendor} ${g} · <span class="litres">${amt}</span></div>
+        <div class="del-meta">${bits.join(" · ")}</div>
+      </div>
+      ${chip}
+    </div>`;
+  }
+  function blockHtml(title, groups) {
+    if (!groups.length) return "";
+    const sites = groups.map(g =>
+      `<div class="del-site"><h4>${g.site.name}</h4>${g.items.map(rowHtml).join("")}</div>`
+    ).join("");
+    return `<div class="del-block"><h3>${title}</h3>${sites}</div>`;
+  }
+  upEl.innerHTML = blockHtml("Upcoming", group(upcoming));
+  dnEl.innerHTML = blockHtml("Delivered · last 7 days", group(delivered));
+  sec.hidden = !(upcoming.length || delivered.length);
 }
 function parseTs(s) {
   if (!s) return null;
@@ -279,7 +404,7 @@ function earliestTsOnOrAfter(histRows, site, from) {
   return best;
 }
 
-function render(rows, histRows, avgRows, now, loadMs) {
+function render(rows, histRows, avgRows, delRows, now, loadMs) {
   const { per, all, grand, newest } = summarize(rows, now);
   $("grand").innerHTML = litres(grand) + '<span class="unit">L</span>';
   $("updated").innerHTML = (newest ? ("Updated " + fmtTime(newest)) : "Updated —")
@@ -345,6 +470,7 @@ function render(rows, histRows, avgRows, now, loadMs) {
     return `<div class="g"><span class="label">${g.label}</span>` +
       `<span class="val-row"><span class="val">${litres(all[g.id])}</span>${dosSpan(doh)}</span></div>`;
   }).join("");
+  try { renderDeliveries(delRows || [], now); } catch (e) { /* keep inventory visible */ }
   document.documentElement.dataset.loadMs = loadMs != null ? String(Math.round(loadMs)) : "";
   document.documentElement.dataset.grand = String(Math.round(grand));
 }
@@ -372,15 +498,17 @@ async function load(manual) {
     const histQ = "select=site,litres,captured_at_toronto&captured_at_toronto=gte." + six.toISOString() + "&order=captured_at_toronto.asc";
     const latestQ = "select=site,tank_id,grade,litres,captured_at_toronto,updated_at";
     const avgQ = "select=site,grade,litres_per_day,window_start,window_end,days_with_data,window_days";
-    const [rows, hist, avgs] = await Promise.all([
+    const delQ = "select=order_id,vendor,site,grade,litres_ordered,sent_at,expected_date,expected_window,status,arrived_at_gauge,delivered_confirmed_at,litres_delivered,vendor_ref,updated_at";
+    const [rows, hist, avgs, dels] = await Promise.all([
       fetchTable("fuel_tank_latest", latestQ),
       fetchTable("fuel_tank_history", histQ).catch(() => []),
-      fetchTable("fuel_daily_avg", avgQ).catch(() => [])
+      fetchTable("fuel_daily_avg", avgQ).catch(() => []),
+      fetchTable("fuel_order_deliveries", delQ).catch(() => [])
     ]);
     const loadMs = performance.now() - t0;
     lastRows = rows;
-    try { localStorage.setItem("fuel-latest", JSON.stringify({ rows, avgs, at: Date.now() })); } catch (e) {}
-    render(rows, hist, avgs, new Date(), loadMs);
+    try { localStorage.setItem("fuel-latest", JSON.stringify({ rows, avgs, dels, at: Date.now() })); } catch (e) {}
+    render(rows, hist, avgs, dels, new Date(), loadMs);
     $("status").textContent = "";
     $("status").className = "status";
     window.__fuelLoadMs = loadMs;
@@ -389,7 +517,7 @@ async function load(manual) {
     let cached = null;
     try { cached = JSON.parse(localStorage.getItem("fuel-latest") || "null"); } catch (e) {}
     if (cached && cached.rows) {
-      render(cached.rows, [], cached.avgs || [], new Date(), null);
+      render(cached.rows, [], cached.avgs || [], cached.dels || [], new Date(), null);
       $("status").textContent = "Couldn't refresh — showing last saved reading";
     } else {
       $("status").textContent = "Couldn't load readings";
@@ -430,7 +558,7 @@ document.addEventListener("touchend", (e) => {
 // Cached paint first, then live fetch
 try {
   const cached = JSON.parse(localStorage.getItem("fuel-latest") || "null");
-  if (cached && cached.rows) render(cached.rows, [], cached.avgs || [], new Date(), null);
+  if (cached && cached.rows) render(cached.rows, [], cached.avgs || [], cached.dels || [], new Date(), null);
 } catch (e) {}
 load(false);
 </script>
