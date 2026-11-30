@@ -1,0 +1,367 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Fuel</title>
+<meta name="application-name" content="Fuel">
+<meta name="apple-mobile-web-app-title" content="Fuel">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#0b1220">
+<meta name="format-detection" content="telephone=no">
+<meta name="robots" content="noindex,nofollow">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+<link rel="manifest" href="manifest.webmanifest">
+<style>
+  :root {
+    --bg: #0b1220;
+    --bg-elev: #151c2e;
+    --bg-card: #1a2338;
+    --line: #2a3550;
+    --text: #f4f1ea;
+    --muted: #9aa6bf;
+    --accent: #f3c84a;
+    --good: #3dd68c;
+    --amber: #f5b942;
+    --amber-bg: #3a2d12;
+    --red: #ff6b6b;
+    --red-bg: #3a1618;
+    --shadow: 0 8px 24px rgba(0,0,0,.35);
+    --radius: 18px;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; padding: 0; background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    -webkit-font-smoothing: antialiased; }
+  body { min-height: 100dvh; min-height: 100svh;
+    padding: calc(18px + env(safe-area-inset-top)) 16px calc(24px + env(safe-area-inset-bottom)); }
+  .wrap { max-width: 820px; margin: 0 auto; }
+  header.hero { text-align: center; padding: 8px 8px 20px; }
+  .brand { display: flex; align-items: center; justify-content: center; gap: 8px;
+    letter-spacing: .14em; text-transform: uppercase; font-size: 12px; color: var(--muted); font-weight: 600; }
+  .brand img { width: 22px; height: 22px; border-radius: 6px; }
+  .grand { font-size: clamp(48px, 14vw, 88px); font-weight: 700; letter-spacing: -0.04em;
+    line-height: 1; margin: 10px 0 6px; font-variant-numeric: tabular-nums; }
+  .grand span.unit { font-size: .32em; letter-spacing: 0.08em; font-weight: 600;
+    color: var(--muted); margin-left: 6px; vertical-align: super; }
+  .updated { color: var(--muted); font-size: 15px; margin: 0; }
+  .updated button { appearance: none; background: none; border: 0; color: var(--accent);
+    font: inherit; padding: 6px 8px; cursor: pointer; }
+  .status { min-height: 1.2em; font-size: 13px; color: var(--muted); margin-top: 6px; }
+  .status.err { color: var(--red); }
+  .cards { display: grid; gap: 12px; }
+  @media (min-width: 760px) { .cards { grid-template-columns: repeat(3, 1fr); } }
+  .card { background: var(--bg-card); border: 1px solid var(--line); border-radius: var(--radius);
+    padding: 16px 16px 14px; box-shadow: var(--shadow); }
+  .card.stale-amber { background: var(--amber-bg); border-color: var(--amber); }
+  .card.stale-red { background: var(--red-bg); border-color: var(--red); }
+  .card-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+  .site-name { font-size: 15px; font-weight: 650; margin: 0; }
+  .age { font-size: 12px; color: var(--muted); white-space: nowrap; }
+  .card.stale-amber .age { color: var(--amber); font-weight: 600; }
+  .card.stale-red .age { color: var(--red); font-weight: 600; }
+  .site-total { font-size: 34px; font-weight: 700; letter-spacing: -0.03em;
+    font-variant-numeric: tabular-nums; margin: 6px 0 10px; }
+  .grades { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; }
+  .g { display: flex; flex-direction: column; gap: 1px; }
+  .g .label { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+  .g .val { font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .delta { margin-top: 10px; font-size: 12px; color: var(--muted); }
+  .delta.up { color: var(--good); }
+  .delta.down { color: #ff9a8a; }
+  .all { margin-top: 16px; background: var(--bg-elev); border: 1px solid var(--line);
+    border-radius: var(--radius); padding: 14px 16px; }
+  .all h2 { margin: 0 0 10px; font-size: 13px; color: var(--muted); font-weight: 650;
+    letter-spacing: .08em; text-transform: uppercase; }
+  .all-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  @media (max-width: 420px) { .all-grid { grid-template-columns: repeat(2, 1fr); } }
+  .all-grid .g .val { font-size: 20px; }
+  footer { text-align: center; color: var(--muted); font-size: 11px; margin-top: 18px; }
+  .refreshing .grand { opacity: .7; }
+  .ptr { text-align: center; color: var(--muted); font-size: 11px; height: 0; overflow: hidden;
+    transition: height .2s; }
+  .ptr.show { height: 22px; }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="ptr" id="ptr">Refreshing…</div>
+    <header class="hero">
+      <div class="brand"><img src="apple-touch-icon.png" alt=""> Fuel</div>
+      <div class="grand" id="grand">—<span class="unit">L</span></div>
+      <p class="updated" id="updated">Updated — <button type="button" id="refresh" aria-label="Refresh">Refresh</button></p>
+      <div class="status" id="status"></div>
+    </header>
+    <div class="cards" id="cards"></div>
+    <section class="all" id="all" hidden>
+      <h2>All sites</h2>
+      <div class="all-grid" id="allGrid"></div>
+    </section>
+    <footer>Live tank readings · auto-refreshes every minute</footer>
+  </div>
+<script>
+const SUPABASE_URL = "https://lohzceuhhblspjunnamu.supabase.co";
+const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImxvaHpjZXVoaGJsc3BqdW5uYW11Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTM5MTY5MjAsImV4cCI6MjEwOTQ5MjkyMH0.ZGUn5xdL00nxHbkZgeyBEKcdPEuMFi_EqYXD8FvcBm8";
+const SITES = [
+  { id: "MV", name: "Mountain View" },
+  { id: "Ban", name: "Bannon's" },
+  { id: "FCG", name: "First Class Gas" }
+];
+const GRADES = [
+  { id: "regular", label: "Regular" },
+  { id: "premium", label: "Premium" },
+  { id: "diesel", label: "Diesel" },
+  { id: "dyed_diesel", label: "Dyed" }
+];
+const TZ = "America/Toronto";
+
+const $ = (id) => document.getElementById(id);
+let lastRows = null;
+let inflight = false;
+
+function litres(n) {
+  return Math.round(Number(n) || 0).toLocaleString("en-US");
+}
+function parseTs(s) {
+  if (!s) return null;
+  const d = new Date(s);
+  return isNaN(d) ? null : d;
+}
+function fmtTime(d) {
+  return new Intl.DateTimeFormat("en-US", {
+    timeZone: TZ, hour: "numeric", minute: "2-digit", hour12: true
+  }).format(d);
+}
+function fmtAge(d, now) {
+  if (!d) return "no reading";
+  const s = Math.max(0, Math.round((now - d) / 1000));
+  if (s < 15) return "just now";
+  if (s < 60) return s + "s ago";
+  const m = Math.round(s / 60);
+  if (m === 1) return "1 min ago";
+  if (m < 60) return m + " min ago";
+  const h = Math.round(m / 60);
+  return h + " h ago";
+}
+function staleClass(d, now) {
+  if (!d) return "stale-red";
+  const s = (now - d) / 1000;
+  if (s > 600) return "stale-red";
+  if (s > 180) return "stale-amber";
+  return "";
+}
+function last6am(now) {
+  // Most recent 6:00 AM America/Toronto
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", hourCycle: "h23"
+  }).formatToParts(now);
+  const g = Object.fromEntries(parts.map(p => [p.type, p.value]));
+  const hour = Number(g.hour);
+  let y = Number(g.year), m = Number(g.month), d = Number(g.day);
+  if (hour < 6) {
+    const utcGuess = Date.parse(`${y}-${String(m).padStart(2,"0")}-${String(d).padStart(2,"0")}T06:00:00-05:00`) - 24*3600*1000;
+    const p2 = new Intl.DateTimeFormat("en-CA", {
+      timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit"
+    }).formatToParts(new Date(utcGuess));
+    const g2 = Object.fromEntries(p2.map(p => [p.type, p.value]));
+    y = Number(g2.year); m = Number(g2.month); d = Number(g2.day);
+  }
+  // EST or EDT
+  const tryOffsets = ["-04:00", "-05:00"];
+  const ymd = `${y}-${String(m).padStart(2,"0")}-${String(d).padStart(2,"0")}`;
+  for (const off of tryOffsets) {
+    const dt = new Date(`${ymd}T06:00:00${off}`);
+    const check = new Intl.DateTimeFormat("en-CA", {
+      timeZone: TZ, hour: "2-digit", hourCycle: "h23", day: "2-digit"
+    }).formatToParts(dt);
+    const cg = Object.fromEntries(check.map(p => [p.type, p.value]));
+    if (Number(cg.hour) === 6 && Number(cg.day) === d) return dt;
+  }
+  return new Date(`${ymd}T06:00:00-05:00`);
+}
+
+function summarize(rows, now) {
+  const per = {};
+  for (const s of SITES) {
+    per[s.id] = { grades: Object.fromEntries(GRADES.map(g => [g.id, 0])), total: 0, captured: null, tanks: 0 };
+  }
+  for (const r of rows) {
+    const site = per[r.site];
+    if (!site) continue;
+    const g = r.grade;
+    const v = Number(r.litres) || 0;
+    if (g in site.grades) { site.grades[g] += v; site.total += v; site.tanks += 1; }
+    const cap = parseTs(r.captured_at_toronto);
+    if (cap && (!site.captured || cap > site.captured)) site.captured = cap;
+  }
+  const all = Object.fromEntries(GRADES.map(g => [g.id, 0]));
+  let grand = 0, newest = null;
+  for (const s of SITES) {
+    for (const g of GRADES) all[g.id] += per[s.id].grades[g.id];
+    grand += per[s.id].total;
+    if (per[s.id].captured && (!newest || per[s.id].captured > newest)) newest = per[s.id].captured;
+  }
+  return { per, all, grand, newest };
+}
+
+function siteTotalAt(histRows, site, ts) {
+  let sum = 0, found = false;
+  for (const r of histRows) {
+    if (r.site === site && r.captured_at_toronto === ts) {
+      sum += Number(r.litres) || 0;
+      found = true;
+    }
+  }
+  return found ? sum : null;
+}
+
+function earliestTsOnOrAfter(histRows, site, from) {
+  let best = null;
+  for (const r of histRows) {
+    if (r.site !== site) continue;
+    const d = parseTs(r.captured_at_toronto);
+    if (!d || d < from) continue;
+    if (!best || d < best.d) best = { d, ts: r.captured_at_toronto };
+  }
+  return best;
+}
+
+function render(rows, histRows, now, loadMs) {
+  const { per, all, grand, newest } = summarize(rows, now);
+  $("grand").innerHTML = litres(grand) + '<span class="unit">L</span>';
+  $("updated").innerHTML = (newest ? ("Updated " + fmtTime(newest)) : "Updated —")
+    + ' <button type="button" id="refresh" aria-label="Refresh">Refresh</button>';
+  $("refresh").addEventListener("click", () => load(true));
+  const six = last6am(now);
+  const cards = $("cards");
+  cards.innerHTML = "";
+  for (const s of SITES) {
+    const d = per[s.id];
+    const sc = staleClass(d.captured, now);
+    const card = document.createElement("article");
+    card.className = "card" + (sc ? " " + sc : "");
+    const gradesHtml = GRADES.map(g =>
+      `<div class="g"><span class="label">${g.label}</span><span class="val">${litres(d.grades[g.id])}</span></div>`
+    ).join("");
+    let deltaHtml = "";
+    if (histRows && histRows.length) {
+      const base = earliestTsOnOrAfter(histRows, s.id, six);
+      if (base) {
+        const prev = siteTotalAt(histRows, s.id, base.ts);
+        if (prev != null) {
+          const ch = Math.round(d.total) - Math.round(prev);
+          const sign = ch > 0 ? "+" : "";
+          const cls = ch > 0 ? "up" : (ch < 0 ? "down" : "");
+          deltaHtml = `<div class="delta ${cls}">${sign}${litres(ch)} L since 6 AM</div>`;
+        }
+      } else {
+        deltaHtml = `<div class="delta">— since 6 AM</div>`;
+      }
+    }
+    card.innerHTML = `
+      <div class="card-head">
+        <h2 class="site-name">${s.name}</h2>
+        <span class="age">${fmtAge(d.captured, now)}</span>
+      </div>
+      <div class="site-total">${litres(d.total)} L</div>
+      <div class="grades">${gradesHtml}</div>
+      ${deltaHtml}`;
+    cards.appendChild(card);
+  }
+  $("all").hidden = false;
+  $("allGrid").innerHTML = GRADES.map(g =>
+    `<div class="g"><span class="label">${g.label}</span><span class="val">${litres(all[g.id])}</span></div>`
+  ).join("");
+  document.documentElement.dataset.loadMs = loadMs != null ? String(Math.round(loadMs)) : "";
+  document.documentElement.dataset.grand = String(Math.round(grand));
+}
+
+async function fetchTable(table, query) {
+  const res = await fetch(SUPABASE_URL + "/rest/v1/" + table + "?" + query, {
+    headers: {
+      apikey: SUPABASE_ANON_KEY,
+      Authorization: "Bearer " + SUPABASE_ANON_KEY,
+      Accept: "application/json"
+    }
+  });
+  if (!res.ok) throw new Error("HTTP " + res.status);
+  return res.json();
+}
+
+async function load(manual) {
+  if (inflight) return;
+  inflight = true;
+  const t0 = performance.now();
+  document.body.classList.add("refreshing");
+  if (manual) $("status").textContent = "Refreshing…";
+  try {
+    const six = last6am(new Date());
+    const histQ = "select=site,litres,captured_at_toronto&captured_at_toronto=gte." + six.toISOString() + "&order=captured_at_toronto.asc";
+    const latestQ = "select=site,tank_id,grade,litres,captured_at_toronto,updated_at";
+    const [rows, hist] = await Promise.all([
+      fetchTable("fuel_tank_latest", latestQ),
+      fetchTable("fuel_tank_history", histQ).catch(() => [])
+    ]);
+    const loadMs = performance.now() - t0;
+    lastRows = rows;
+    try { localStorage.setItem("fuel-latest", JSON.stringify({ rows, at: Date.now() })); } catch (e) {}
+    render(rows, hist, new Date(), loadMs);
+    $("status").textContent = "";
+    $("status").className = "status";
+    window.__fuelLoadMs = loadMs;
+  } catch (err) {
+    $("status").className = "status err";
+    let cached = null;
+    try { cached = JSON.parse(localStorage.getItem("fuel-latest") || "null"); } catch (e) {}
+    if (cached && cached.rows) {
+      render(cached.rows, [], new Date(), null);
+      $("status").textContent = "Couldn't refresh — showing last saved reading";
+    } else {
+      $("status").textContent = "Couldn't load readings";
+    }
+    window.__fuelLoadMs = null;
+  } finally {
+    inflight = false;
+    document.body.classList.remove("refreshing");
+    $("ptr").classList.remove("show");
+  }
+}
+
+$("refresh").addEventListener("click", () => load(true));
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") load(false);
+});
+setInterval(() => { if (document.visibilityState !== "hidden") load(false); }, 60000);
+
+// Pull to refresh
+let startY = null;
+document.addEventListener("touchstart", (e) => {
+  if (window.scrollY <= 0) startY = e.touches[0].clientY;
+  else startY = null;
+}, { passive: true });
+document.addEventListener("touchmove", (e) => {
+  if (startY == null) return;
+  const dy = e.touches[0].clientY - startY;
+  if (dy > 48) $("ptr").classList.add("show");
+}, { passive: true });
+document.addEventListener("touchend", (e) => {
+  if (startY == null) return;
+  const dy = (e.changedTouches[0].clientY - startY);
+  startY = null;
+  if (dy > 64) load(true);
+  else $("ptr").classList.remove("show");
+}, { passive: true });
+
+// Cached paint first, then live fetch
+try {
+  const cached = JSON.parse(localStorage.getItem("fuel-latest") || "null");
+  if (cached && cached.rows) render(cached.rows, [], new Date(), null);
+} catch (e) {}
+load(false);
+</script>
+</body>
+</html>
