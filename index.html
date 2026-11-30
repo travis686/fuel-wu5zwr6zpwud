@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Fuel</title>
-<!-- fuel-v5 -->
+<!-- fuel-v5b -->
 <meta name="application-name" content="Fuel">
 <meta name="apple-mobile-web-app-title" content="Fuel">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -637,7 +637,7 @@ function scorecard(rows) {
     const v = r.vendor || "Unknown";
     const s = out[v] || { vendor: v, loads: 0, invoiced: 0, received: 0, var_l: 0, dollars: 0, dollars_n: 0, flagged: 0, rfl_missing: 0, estimates: 0 };
     s.loads += 1;
-    s.invoiced += Number(r.litres_invoiced || r.litres_ordered || 0);
+    s.invoiced += Number(r.litres_invoiced || r.litres_bol || r.litres_ordered || 0);
     s.received += Number(r.litres_received || 0);
     s.var_l += Number(r.variance_l);
     if (r.variance_dollars != null && r.variance_dollars !== "") {
@@ -665,7 +665,7 @@ function renderAccuracy(rows) {
   const vendorNote = {
     Pepco: "From Jordyn's Pepco Franklin tabs (May–Nov 2026).",
     Penner: "From Jordyn's Penner Franklin tabs (Jul 21–Nov 23).",
-    CCF: "No CCF workbook is shared yet. Oct 28 invoices + Franklin net (RFL not added), plus this week's uninvoiced loads."
+    CCF: "From Jordyn's CCF workbook (Sep 30–Nov 30). Dollar impact only on the invoiced Sep 30 and Oct 28 loads."
   };
   cards.innerHTML = sc.map(s => {
     const partial = s.vendor === "CCF" ? " partial" : "";
@@ -680,7 +680,7 @@ function renderAccuracy(rows) {
     </article>`;
   }).join("") || `<p class="acc-empty">No accuracy rows yet.</p>`;
 
-  foot.textContent = "These totals are recalculated from the workbook inputs with Jordyn's formula. Her Summary tabs (as of Nov 30, 2026, America/Toronto) list $93,075.72 disputed for Pepco (MV marked incorrect — diesel missing) and $18,070.19 Franklin-basis for Penner. Roll-ups can differ because of missing diesel, blank RFL, and filtered mismatches.";
+  foot.textContent = "These totals are recalculated from the workbook inputs with Jordyn's formula. Her Summary tabs (as of Nov 30, 2026, America/Toronto) list $93,075.72 disputed for Pepco (MV marked incorrect — diesel missing), $18,070.19 Franklin-basis for Penner, and about $667.41 on the invoiced CCF Sep 30 and Oct 28 loads. Roll-ups can differ because of missing diesel, blank RFL, and filtered mismatches.";
 
   // Callouts from real rows
   const pep = lastAcc.filter(r => r.vendor === "Pepco" && r.site === "MV" && r.grade === "regular" && r.drop_date >= "2026-11-19" && r.drop_date <= "2026-11-26" && !r.exclude_from_scorecard);
@@ -701,6 +701,20 @@ function renderAccuracy(rows) {
       <p>${flagged} of ${pfcg.length} loads are flagged (every load in the workbook). Typical gap is about ${Math.abs(mid).toFixed(1)}% short (median ${pctTxt(mid)}; volume-weighted ${pctTxt(mean)}).</p>
       <p class="src">From Jordyn's workbook · 33 loads since Jul 21</p></aside>`;
   }
+  const ccfMv = lastAcc.find(r => r.vendor === "CCF" && r.site === "MV" && r.grade === "regular" && r.drop_date === "2026-11-25");
+  if (ccfMv) {
+    call += `<aside class="callout"><h3>CCF · Mountain View Regular · Nov 25</h3>
+      <p>Franklin net ${litres1(ccfMv.litres_net)} L vs ${litres1(ccfMv.litres_bol)} L on the delivery slip (${pctTxt(ccfMv.variance_pct)}). This drop is the CCF load (BOL 59185434), not Pepco. Sales during the fill are not yet entered.</p>
+      <p class="src">From Jordyn's CCF workbook</p></aside>`;
+  }
+  const cfcg = lastAcc.filter(r => r.vendor === "CCF" && r.site === "FCG" && !r.exclude_from_scorecard && r.variance_pct != null);
+  if (cfcg.length >= 3) {
+    const flagged = cfcg.filter(r => r.flag === "FLAG: Over Limit").length;
+    const mid = cfcg.map(r => Number(r.variance_pct)).sort((a,b) => a-b)[Math.floor(cfcg.length/2)];
+    call += `<aside class="callout"><h3>CCF · First Class Gas</h3>
+      <p>${flagged} of ${cfcg.length} loads are flagged. Typical gap is about ${Math.abs(mid).toFixed(1)}% short (median ${pctTxt(mid)}), the same pattern as Penner at FCG.</p>
+      <p class="src">From Jordyn's CCF workbook</p></aside>`;
+  }
   callEl.innerHTML = call;
 
   const startRecent = "2026-10-01";
@@ -714,8 +728,10 @@ function renderAccuracy(rows) {
     return;
   }
   loadsEl.innerHTML = list.map(r => {
-    const baseline = r.litres_invoiced != null ? r.litres_invoiced : r.litres_ordered;
-    const baseLabel = r.compare_to === "ordered" ? "Ordered" : "Invoiced";
+    const baseline = r.litres_invoiced != null ? r.litres_invoiced
+      : (r.compare_to === "delivery_slip" || r.litres_bol != null && r.litres_invoiced == null && r.litres_ordered == null ? r.litres_bol : r.litres_ordered);
+    const baseLabel = r.compare_to === "ordered" ? "Ordered"
+      : (r.compare_to === "delivery_slip" || (r.litres_invoiced == null && r.litres_bol != null) ? "Delivery slip" : "Invoiced");
     const chips = [];
     if (r.flag === "PASS") chips.push(`<span class="chip pass">PASS</span>`);
     else if (r.flag === "FLAG: Over Limit") chips.push(`<span class="chip flag">FLAG: Over Limit</span>`);
