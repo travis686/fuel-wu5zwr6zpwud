@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Fuel</title>
-<!-- fuel-v4 -->
+<!-- fuel-v4b -->
 <meta name="application-name" content="Fuel">
 <meta name="apple-mobile-web-app-title" content="Fuel">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -219,6 +219,16 @@ function fmtDay(d) {
 function fmtDayTime(d) {
   return fmtDay(d) + " " + fmtTime(d);
 }
+function fmtDateOnly(s) {
+  // Date-only YYYY-MM-DD is a calendar day in America/Toronto, not UTC midnight.
+  const m = String(s || "").match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!m) {
+    const d = parseIso(s);
+    return d ? fmtDay(d) : (s || "");
+  }
+  const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 12, 0, 0));
+  return fmtDay(d);
+}
 function renderDeliveries(rows, now) {
   const sec = $("deliveries");
   const upEl = $("delUpcoming");
@@ -265,8 +275,7 @@ function renderDeliveries(rows, now) {
     const chip = `<span class="chip ${r.status}">${DEL_STATUS_LABEL[r.status] || r.status}</span>`;
     const bits = [];
     if (r.expected_date) {
-      const ed = parseIso(r.expected_date);
-      bits.push("Expected " + (ed ? fmtDay(ed) : r.expected_date) + (r.expected_window ? " · " + r.expected_window : ""));
+      bits.push("Expected " + fmtDateOnly(r.expected_date) + (r.expected_window ? " · " + r.expected_window : ""));
     } else if (r.expected_window) {
       bits.push(r.expected_window);
     }
