@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Fuel</title>
-<!-- fuel-v2 -->
+<!-- fuel-v3 -->
 <meta name="application-name" content="Fuel">
 <meta name="apple-mobile-web-app-title" content="Fuel">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -13,9 +13,11 @@
 <meta name="theme-color" content="#0b1220">
 <meta name="format-detection" content="telephone=no">
 <meta name="robots" content="noindex,nofollow">
-<link rel="apple-touch-icon" href="apple-touch-icon.png">
-<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
-<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon-20261130.png">
+<link rel="icon" type="image/png" sizes="32x32" href="favicon-20261130.png">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192-20261130.png">
+<link rel="shortcut icon" href="favicon.ico">
+<link rel="manifest" href="manifest.webmanifest?v=20261130">
 <style>
   :root {
     --bg: #0b1220;
@@ -43,7 +45,7 @@
   header.hero { text-align: center; padding: 4px 8px 8px; }
   .brand { display: flex; align-items: center; justify-content: center; gap: 8px;
     letter-spacing: .14em; text-transform: uppercase; font-size: 12px; color: var(--muted); font-weight: 600; }
-  .brand img { width: 22px; height: 22px; border-radius: 6px; }
+  .brand img { width: 28px; height: 28px; border-radius: 8px; background: #fff; }
   .grand { font-size: clamp(48px, 14vw, 88px); font-weight: 700; letter-spacing: -0.04em;
     line-height: 1; margin: 6px 0 4px; font-variant-numeric: tabular-nums; }
   .grand span.unit { font-size: .32em; letter-spacing: 0.08em; font-weight: 600;
@@ -60,7 +62,8 @@
     header.hero { padding: 8px 8px 20px; }
     .grand { margin: 10px 0 6px; }
     .card { padding: 16px 16px 14px; }
-    .site-total { font-size: 34px; margin: 6px 0 10px; }
+    .site-total { font-size: 34px; }
+    .site-total-row { margin: 6px 0 10px; }
     .grades { gap: 8px 12px; }
     .all { margin-top: 16px; padding: 14px 16px; }
     footer { margin-top: 18px; }
@@ -80,6 +83,15 @@
   .g { display: flex; flex-direction: column; gap: 1px; }
   .g .label { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
   .g .val { font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .g .val-row { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+  .dos { font-size: 11px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums;
+    white-space: nowrap; letter-spacing: -0.01em; }
+  .dos.low-amber { color: var(--amber); }
+  .dos.low-red { color: var(--red); }
+  .site-total-row { display: flex; align-items: baseline; justify-content: space-between; gap: 8px;
+    margin: 4px 0 6px; }
+  .site-total-row .site-total { margin: 0; }
+  .site-total-row .dos { font-size: 13px; }
   .delta { margin-top: 6px; font-size: 12px; color: var(--muted); }
   .delta.up { color: var(--good); }
   .delta.down { color: #ff9a8a; }
@@ -100,7 +112,7 @@
   <div class="wrap">
     <div class="ptr" id="ptr">Refreshing…</div>
     <header class="hero">
-      <div class="brand"><img src="apple-touch-icon.png" alt=""> Fuel</div>
+      <div class="brand"><img src="apple-touch-icon-20261130.png" width="28" height="28" alt="Mountain View"> Fuel</div>
       <div class="grand" id="grand">—<span class="unit">L</span></div>
       <p class="updated" id="updated">Updated — <button type="button" id="refresh" aria-label="Refresh">Refresh</button></p>
       <div class="status" id="status"></div>
@@ -110,7 +122,7 @@
       <h2>All sites</h2>
       <div class="all-grid" id="allGrid"></div>
     </section>
-    <footer>Live tank readings · auto-refreshes every minute</footer>
+    <footer>Live tank readings · days on hand use 14-day average daily sales · auto-refreshes every minute</footer>
   </div>
 <script>
 const SUPABASE_URL = "https://lohzceuhhblspjunnamu.supabase.co";
@@ -134,6 +146,33 @@ let inflight = false;
 
 function litres(n) {
   return Math.round(Number(n) || 0).toLocaleString("en-US");
+}
+function indexAvg(rows) {
+  const m = {};
+  for (const r of rows || []) m[r.site + ":" + r.grade] = r;
+  return m;
+}
+function daysOnHand(litresVal, ads) {
+  if (ads == null || !(Number(ads) > 0)) return null;
+  return (Number(litresVal) || 0) / Number(ads);
+}
+function fmtDays(d) {
+  if (d == null || !isFinite(d)) return "";
+  return "~" + d.toFixed(1) + " days";
+}
+function dosClass(d) {
+  if (d == null || !isFinite(d)) return "dos";
+  if (d < 1) return "dos low-red";
+  if (d < 2) return "dos low-amber";
+  return "dos";
+}
+function dosSpan(d) {
+  const t = fmtDays(d);
+  return t ? `<span class="${dosClass(d)}">${t}</span>` : "";
+}
+function adsFor(avgMap, site, grade) {
+  const r = avgMap[site + ":" + grade];
+  return r && r.litres_per_day != null ? Number(r.litres_per_day) : null;
 }
 function parseTs(s) {
   if (!s) return null;
@@ -240,7 +279,7 @@ function earliestTsOnOrAfter(histRows, site, from) {
   return best;
 }
 
-function render(rows, histRows, now, loadMs) {
+function render(rows, histRows, avgRows, now, loadMs) {
   const { per, all, grand, newest } = summarize(rows, now);
   $("grand").innerHTML = litres(grand) + '<span class="unit">L</span>';
   $("updated").innerHTML = (newest ? ("Updated " + fmtTime(newest)) : "Updated —")
@@ -254,9 +293,17 @@ function render(rows, histRows, now, loadMs) {
     const sc = staleClass(d.captured, now);
     const card = document.createElement("article");
     card.className = "card" + (sc ? " " + sc : "");
-    const gradesHtml = GRADES.map(g =>
-      `<div class="g"><span class="label">${g.label}</span><span class="val">${litres(d.grades[g.id])}</span></div>`
-    ).join("");
+    const avgMap = indexAvg(avgRows);
+    let siteAds = 0, siteAdsOk = true;
+    const gradesHtml = GRADES.map(g => {
+      const ads = adsFor(avgMap, s.id, g.id);
+      if (!(ads > 0)) siteAdsOk = false;
+      else siteAds += ads;
+      const doh = daysOnHand(d.grades[g.id], ads);
+      return `<div class="g"><span class="label">${g.label}</span>` +
+        `<span class="val-row"><span class="val">${litres(d.grades[g.id])}</span>${dosSpan(doh)}</span></div>`;
+    }).join("");
+    const siteDoh = siteAdsOk && siteAds > 0 ? daysOnHand(d.total, siteAds) : null;
     let deltaHtml = "";
     if (histRows && histRows.length) {
       const base = earliestTsOnOrAfter(histRows, s.id, six);
@@ -278,15 +325,26 @@ function render(rows, histRows, now, loadMs) {
         <h2 class="site-name">${s.name}</h2>
         <span class="age">${fmtAge(d.captured, now)}</span>
       </div>
-      <div class="site-total">${litres(d.total)} L</div>
+      <div class="site-total-row">
+        <div class="site-total">${litres(d.total)} L</div>
+        ${dosSpan(siteDoh)}
+      </div>
       <div class="grades">${gradesHtml}</div>
       ${deltaHtml}`;
     cards.appendChild(card);
   }
   $("all").hidden = false;
-  $("allGrid").innerHTML = GRADES.map(g =>
-    `<div class="g"><span class="label">${g.label}</span><span class="val">${litres(all[g.id])}</span></div>`
-  ).join("");
+  $("allGrid").innerHTML = GRADES.map(g => {
+    let adsSum = 0, ok = true;
+    for (const s of SITES) {
+      const ads = adsFor(indexAvg(avgRows), s.id, g.id);
+      if (!(ads > 0)) ok = false;
+      else adsSum += ads;
+    }
+    const doh = ok ? daysOnHand(all[g.id], adsSum) : null;
+    return `<div class="g"><span class="label">${g.label}</span>` +
+      `<span class="val-row"><span class="val">${litres(all[g.id])}</span>${dosSpan(doh)}</span></div>`;
+  }).join("");
   document.documentElement.dataset.loadMs = loadMs != null ? String(Math.round(loadMs)) : "";
   document.documentElement.dataset.grand = String(Math.round(grand));
 }
@@ -313,14 +371,16 @@ async function load(manual) {
     const six = last6am(new Date());
     const histQ = "select=site,litres,captured_at_toronto&captured_at_toronto=gte." + six.toISOString() + "&order=captured_at_toronto.asc";
     const latestQ = "select=site,tank_id,grade,litres,captured_at_toronto,updated_at";
-    const [rows, hist] = await Promise.all([
+    const avgQ = "select=site,grade,litres_per_day,window_start,window_end,days_with_data,window_days";
+    const [rows, hist, avgs] = await Promise.all([
       fetchTable("fuel_tank_latest", latestQ),
-      fetchTable("fuel_tank_history", histQ).catch(() => [])
+      fetchTable("fuel_tank_history", histQ).catch(() => []),
+      fetchTable("fuel_daily_avg", avgQ).catch(() => [])
     ]);
     const loadMs = performance.now() - t0;
     lastRows = rows;
-    try { localStorage.setItem("fuel-latest", JSON.stringify({ rows, at: Date.now() })); } catch (e) {}
-    render(rows, hist, new Date(), loadMs);
+    try { localStorage.setItem("fuel-latest", JSON.stringify({ rows, avgs, at: Date.now() })); } catch (e) {}
+    render(rows, hist, avgs, new Date(), loadMs);
     $("status").textContent = "";
     $("status").className = "status";
     window.__fuelLoadMs = loadMs;
@@ -329,7 +389,7 @@ async function load(manual) {
     let cached = null;
     try { cached = JSON.parse(localStorage.getItem("fuel-latest") || "null"); } catch (e) {}
     if (cached && cached.rows) {
-      render(cached.rows, [], new Date(), null);
+      render(cached.rows, [], cached.avgs || [], new Date(), null);
       $("status").textContent = "Couldn't refresh — showing last saved reading";
     } else {
       $("status").textContent = "Couldn't load readings";
@@ -370,7 +430,7 @@ document.addEventListener("touchend", (e) => {
 // Cached paint first, then live fetch
 try {
   const cached = JSON.parse(localStorage.getItem("fuel-latest") || "null");
-  if (cached && cached.rows) render(cached.rows, [], new Date(), null);
+  if (cached && cached.rows) render(cached.rows, [], cached.avgs || [], new Date(), null);
 } catch (e) {}
 load(false);
 </script>
