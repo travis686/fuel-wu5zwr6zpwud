@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Fuel</title>
-<!-- fuel-v6 -->
+<!-- fuel-v7 -->
 <meta name="application-name" content="Fuel">
 <meta name="apple-mobile-web-app-title" content="Fuel">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -163,6 +163,8 @@
   .score .dol.short { color: var(--red); }
   .score .dol.over { color: var(--good); }
   .score .meta { font-size: 12px; color: var(--muted); margin: 0; }
+  .score .wait { font-size: 12px; color: var(--muted); margin: 6px 0 0; }
+
   .score.partial { border-style: dashed; }
   .callouts { display: grid; gap: 8px; margin-bottom: 12px; }
   .callout { background: var(--red-bg); border: 1px solid var(--red); border-radius: var(--radius); padding: 12px 14px; }
@@ -269,6 +271,7 @@ const ACCURACY_FLAG_PCT = 0.25;
 const $ = (id) => document.getElementById(id);
 let lastRows = null;
 let lastAcc = [];
+let lastStatus = [];
 let accFilter = "recent";
 let inflight = false;
 
@@ -658,8 +661,9 @@ function scorecard(rows) {
   }
   return ["Pepco", "CCF", "Penner"].filter(v => out[v]).map(v => out[v]);
 }
-function renderAccuracy(rows) {
-  lastAcc = rows || [];
+function renderAccuracy(rows, statusRows) {
+  lastAcc = (rows || []).filter(r => !r.is_example && !r.exclude_from_scorecard && r.variance_dollars != null && r.litres_invoiced != null && r.litres_net != null && r.litres_rfl != null);
+  lastStatus = statusRows || lastStatus || [];
   const cards = $("scorecards");
   const loadsEl = $("accLoads");
   const callEl = $("accCallouts");
@@ -667,24 +671,29 @@ function renderAccuracy(rows) {
   if (!cards) return;
   const sc = scorecard(lastAcc);
   const vendorNote = {
-    Pepco: "From Jordyn's Pepco Franklin tabs (May–Nov 2026).",
-    Penner: "From Jordyn's Penner Franklin tabs (Jul 21–Nov 23).",
-    CCF: "From Jordyn's CCF workbook (Sep 30–Nov 30). Dollar impact only on the invoiced Sep 30 and Oct 28 loads."
+    Pepco: "Complete Pepco loads from Jordyn's Franklin tabs (invoice, price, ATG net, and sales during the fill).",
+    Penner: "Complete Penner loads from Jordyn's Franklin tabs (invoice, price, ATG net, and sales during the fill).",
+    CCF: "Complete CCF loads from Jordyn's Franklin tabs (invoice, price, ATG net, and sales during the fill)."
   };
+  const waitMap = {};
+  for (const w of lastStatus) waitMap[w.vendor] = w;
   cards.innerHTML = sc.map(s => {
-    const partial = s.vendor === "CCF" ? " partial" : "";
-    const dol = s.dollars_n ? `<p class="dol ${varClass(-s.dollars)}">${s.dollars >= 0 ? "Short " : "Over "}${money2(s.dollars)}</p>` : `<p class="dol">$ omitted — no unit price</p>`;
-    return `<article class="score${partial}">
+    const st = waitMap[s.vendor] || {};
+    const waitN = st.waiting_loads != null ? Number(st.waiting_loads) : 0;
+    const dol = s.dollars_n ? `<p class="dol ${varClass(-s.dollars)}">${s.dollars >= 0 ? "Short " : "Over "}${money2(s.dollars)}</p>` : "";
+    const waitLine = waitN > 0 ? `<p class="wait">${waitN} load${waitN===1?"":"s"} waiting on complete data</p>` : "";
+    return `<article class="score">
       <h2>${s.vendor}</h2>
       <p class="src">${vendorNote[s.vendor] || ""}</p>
       <p class="var ${varClass(s.var_pct)}">${pctTxt(s.var_pct)}</p>
       <p class="dol ${varClass(s.var_l)}">${s.var_l >= 0 ? "+" : ""}${litres1(s.var_l)} L vs invoice</p>
       ${dol}
-      <p class="meta">${s.loads} loads · ${s.flagged} flagged · ${s.rfl_missing ? s.rfl_missing + " missing sales-during-fill. " : ""}Threshold ±${ACCURACY_FLAG_PCT}%.</p>
+      <p class="meta">${s.loads} complete load${s.loads===1?"":"s"} · ${s.flagged} flagged · Threshold ±${ACCURACY_FLAG_PCT}%.</p>
+      ${waitLine}
     </article>`;
-  }).join("") || `<p class="acc-empty">No accuracy rows yet.</p>`;
+  }).join("") || `<p class="acc-empty">No complete loads yet.</p>`;
 
-  foot.textContent = "These totals are recalculated from the workbook inputs with Jordyn's formula. Her Summary tabs (as of Nov 30, 2026, America/Toronto) list $93,075.72 disputed for Pepco (MV marked incorrect — diesel missing), $18,070.19 Franklin-basis for Penner, and about $667.41 on the invoiced CCF Sep 30 and Oct 28 loads. Roll-ups can differ because of missing diesel, blank RFL, and filtered mismatches.";
+  foot.textContent = "Only fully complete loads are shown: invoice litres and price, Franklin ATG net, sales during the fill (or zero), site, grade, date, and a BOL or invoice number. Totals are recalculated from those rows with Jordyn's formula (net + sales during the fill, vs invoiced; $ = shortfall × price including $0.09 Ontario gas tax). Loads she has not finished entering stay off this list.";
 
   // Callouts from real rows
   const pep = lastAcc.filter(r => r.vendor === "Pepco" && r.site === "MV" && r.grade === "regular" && r.drop_date >= "2026-11-19" && r.drop_date <= "2026-11-26" && !r.exclude_from_scorecard);
@@ -694,7 +703,7 @@ function renderAccuracy(rows) {
     const dol = pep.reduce((a, r) => a + (Number(r.variance_dollars) || 0), 0);
     const lines = pep.map(r => `${fmtDateOnly(r.drop_date)} ${litres1(r.litres_received)} vs ${litres1(r.litres_invoiced)} invoiced (${pctTxt(r.variance_pct)})`).join("; ");
     call += `<aside class="callout"><h3>Pepco · Mountain View Regular</h3>
-      <p>${lines}. Combined short ${money2(dol)}. Sales during the fill are not yet entered on these rows, so the shortfall may shrink once they are added.</p>
+      <p>${lines}. Combined short ${money2(dol)}.</p>
       <p class="src">From Jordyn's workbook</p></aside>`;
   }
   if (pfcg.length) {
@@ -702,13 +711,13 @@ function renderAccuracy(rows) {
     const mean = pfcg.reduce((a, r) => a + Number(r.variance_pct), 0) / pfcg.length;
     const mid = pfcg.map(r => Number(r.variance_pct)).sort((a,b) => a-b)[Math.floor(pfcg.length/2)];
     call += `<aside class="callout"><h3>Penner · First Class Gas</h3>
-      <p>${flagged} of ${pfcg.length} loads are flagged (every load in the workbook). Typical gap is about ${Math.abs(mid).toFixed(1)}% short (median ${pctTxt(mid)}; volume-weighted ${pctTxt(mean)}).</p>
-      <p class="src">From Jordyn's workbook · 33 loads since Jul 21</p></aside>`;
+      <p>${flagged} of ${pfcg.length} complete loads are flagged. Typical gap is about ${Math.abs(mid).toFixed(1)}% short (median ${pctTxt(mid)}; volume-weighted ${pctTxt(mean)}).</p>
+      <p class="src">From Jordyn's workbook · complete loads only</p></aside>`;
   }
   const ccfMv = lastAcc.find(r => r.vendor === "CCF" && r.site === "MV" && r.grade === "regular" && r.drop_date === "2026-11-25");
   if (ccfMv) {
     call += `<aside class="callout"><h3>CCF · Mountain View Regular · Nov 25</h3>
-      <p>Franklin net ${litres1(ccfMv.litres_net)} L vs ${litres1(ccfMv.litres_bol)} L on the delivery slip (${pctTxt(ccfMv.variance_pct)}). This drop is the CCF load (BOL 59185434), not Pepco. Sales during the fill are not yet entered.</p>
+      <p>Received ${litres1(ccfMv.litres_received)} L vs ${litres1(ccfMv.litres_invoiced)} L invoiced (${pctTxt(ccfMv.variance_pct)}). This drop is the CCF load (BOL 59185434), not Pepco.</p>
       <p class="src">From Jordyn's CCF workbook</p></aside>`;
   }
   const cfcg = lastAcc.filter(r => r.vendor === "CCF" && r.site === "FCG" && !r.exclude_from_scorecard && r.variance_pct != null);
@@ -777,7 +786,7 @@ function bindAccFilters() {
         const el = $(oid);
         if (el) el.setAttribute("aria-pressed", ov === val ? "true" : "false");
       }
-      renderAccuracy(lastAcc);
+      renderAccuracy(lastAcc, lastStatus);
     });
   }
 }
@@ -808,18 +817,19 @@ async function load(manual) {
     const avgQ = "select=site,grade,litres_per_day,window_start,window_end,days_with_data,window_days";
     const delQ = "select=order_id,vendor,site,grade,litres_ordered,sent_at,expected_date,expected_window,status,arrived_at_gauge,delivered_confirmed_at,litres_delivered,vendor_ref,updated_at";
     const accQ = "select=load_key,order_id,vendor,site,grade,drop_date,litres_ordered,litres_invoiced,litres_bol,vendor_ref,bol_ref,litres_net,litres_rfl,litres_received,received_is_tc,received_is_estimate,rfl_missing,received_source,compare_to,variance_l,variance_pct,cost_per_litre,variance_dollars,flag,direction,exclude_from_scorecard,is_example,source_label,note&order=drop_date.desc";
-    const [rows, hist, avgs, dels, acc] = await Promise.all([
+    const [rows, hist, avgs, dels, acc, status] = await Promise.all([
       fetchTable("fuel_tank_latest", latestQ),
       fetchTable("fuel_tank_history", histQ).catch(() => []),
       fetchTable("fuel_daily_avg", avgQ).catch(() => []),
       fetchTable("fuel_order_deliveries", delQ).catch(() => []),
-      fetchTable("fuel_delivery_accuracy", accQ).catch(() => [])
+      fetchTable("fuel_delivery_accuracy", accQ).catch(() => []),
+      fetchTable("fuel_delivery_accuracy_status", "select=vendor,complete_loads,waiting_loads,updated_at").catch(() => [])
     ]);
     const loadMs = performance.now() - t0;
     lastRows = rows;
-    try { localStorage.setItem("fuel-latest", JSON.stringify({ rows, avgs, dels, acc, at: Date.now() })); } catch (e) {}
+    try { localStorage.setItem("fuel-latest", JSON.stringify({ rows, avgs, dels, acc, status, at: Date.now() })); } catch (e) {}
     render(rows, hist, avgs, dels, new Date(), loadMs);
-    try { renderAccuracy(acc); } catch (e) { /* keep tanks visible */ }
+    try { renderAccuracy(acc, status); } catch (e) { /* keep tanks visible */ }
     $("status").textContent = "";
     $("status").className = "status";
     window.__fuelLoadMs = loadMs;
@@ -829,7 +839,7 @@ async function load(manual) {
     try { cached = JSON.parse(localStorage.getItem("fuel-latest") || "null"); } catch (e) {}
     if (cached && cached.rows) {
       render(cached.rows, [], cached.avgs || [], cached.dels || [], new Date(), null);
-      try { renderAccuracy(cached.acc || []); } catch (e) {}
+      try { renderAccuracy(cached.acc || [], cached.status || []); } catch (e) {}
       $("status").textContent = "Couldn't refresh — showing last saved reading";
     } else {
       $("status").textContent = "Couldn't load readings";
@@ -872,7 +882,7 @@ try {
   const cached = JSON.parse(localStorage.getItem("fuel-latest") || "null");
   if (cached && cached.rows) {
     render(cached.rows, [], cached.avgs || [], cached.dels || [], new Date(), null);
-    try { renderAccuracy(cached.acc || []); } catch (e) {}
+    try { renderAccuracy(cached.acc || [], cached.status || []); } catch (e) {}
   }
 } catch (e) {}
 applyView();
