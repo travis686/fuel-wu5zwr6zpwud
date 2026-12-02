@@ -471,7 +471,22 @@ function renderDeliveries(rows, now) {
     if (da !== db) return da.localeCompare(db);
     const wa = a[0].expected_window || "";
     const wb = b[0].expected_window || "";
-    if (wa !== wb) return wa.localeCompare(wb);
+    if (wa !== wb) {
+      const rank = (w) => {
+        const s = String(w || "").toLowerCase();
+        if (!s) return 9;
+        if (s.startsWith("early")) return 0;
+        if (s.startsWith("morning") && !s.includes("mid")) return 1;
+        if (s.includes("mid-morning") || s.includes("mid morning")) return 2;
+        if (s.includes("noon") && !s.includes("after")) return 3;
+        if (s.includes("afternoon")) return 4;
+        if (s.includes("evening") || s.includes("later")) return 5;
+        return 6;
+      };
+      const ra = rank(wa), rb = rank(wb);
+      if (ra !== rb) return ra - rb;
+      return wa.localeCompare(wb);
+    }
     return String(a[0].vendor || "").localeCompare(b[0].vendor || "");
   });
   const dnGroups = groupDeliveries(delivered).sort((a, b) => {
