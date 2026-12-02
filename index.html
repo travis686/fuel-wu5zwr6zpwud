@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Fuel</title>
-<!-- fuel-v7 -->
+<!-- fuel-v8 -->
 <meta name="application-name" content="Fuel">
 <meta name="apple-mobile-web-app-title" content="Fuel">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -17,7 +17,7 @@
 <link rel="icon" type="image/png" sizes="32x32" href="favicon-20261130.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192-20261130.png">
 <link rel="shortcut icon" href="favicon.ico">
-<link rel="manifest" href="manifest.webmanifest?v=20261130">
+<link rel="manifest" href="manifest.webmanifest?v=8">
 <style>
   :root {
     --bg: #0b1220;
@@ -105,24 +105,35 @@
   .deliveries { margin-top: 10px; }
   .deliveries h2 { margin: 0 0 8px; font-size: 12px; color: var(--muted); font-weight: 650;
     letter-spacing: .08em; text-transform: uppercase; }
-  .del-block { margin-bottom: 10px; }
-  .del-block h3 { margin: 0 0 6px; font-size: 11px; color: var(--muted); font-weight: 650;
-    letter-spacing: .06em; text-transform: uppercase; }
-  .del-site { background: var(--bg-elev); border: 1px solid var(--line); border-radius: var(--radius);
+  .del-card { background: var(--bg-elev); border: 1px solid var(--line); border-radius: var(--radius);
     padding: 10px 12px; margin-bottom: 8px; }
-  .del-site h4 { margin: 0 0 6px; font-size: 13px; font-weight: 650; }
-  .del-row { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; align-items: start;
-    padding: 6px 0; border-top: 1px solid var(--line); }
-  .del-row:first-of-type { border-top: 0; padding-top: 0; }
-  .del-main { min-width: 0; }
-  .del-title { font-size: 14px; font-weight: 600; }
-  .del-title .litres { font-variant-numeric: tabular-nums; }
-  .del-meta { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .del-card-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+  .del-card-head h3 { margin: 0; font-size: 14px; font-weight: 650; min-width: 0; line-height: 1.3; }
+  .del-window { font-size: 12px; color: var(--muted); margin: 2px 0 0; }
+  .del-grades { font-size: 13px; margin: 6px 0 0; line-height: 1.45; font-variant-numeric: tabular-nums; }
+  .del-grades .site { color: var(--muted); font-weight: 650; }
+  .del-meta { font-size: 12px; color: var(--muted); margin: 6px 0 0; line-height: 1.35; }
+  .del-meta.overdue { color: var(--amber); }
   .chip { display: inline-block; font-size: 10px; font-weight: 700; letter-spacing: .04em;
-    text-transform: uppercase; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+    text-transform: uppercase; padding: 2px 8px; border-radius: 999px; white-space: nowrap;
+    flex: 0 0 auto; }
   .chip.scheduled { background: #17344f; color: #7dc4ff; }
   .chip.arrived_unconfirmed { background: var(--amber-bg); color: var(--amber); }
+  .chip.overdue { background: var(--red-bg); color: var(--red); }
+  .chip.partial { background: var(--amber-bg); color: var(--amber); }
   .chip.delivered { background: #143326; color: var(--good); }
+  .del-delivered { margin-top: 4px; }
+  .del-delivered summary { list-style: none; cursor: pointer; display: flex; align-items: center;
+    justify-content: space-between; gap: 8px; padding: 8px 12px; background: var(--bg-elev);
+    border: 1px solid var(--line); border-radius: var(--radius); font-size: 12px; color: var(--muted);
+    font-weight: 650; letter-spacing: .04em; text-transform: uppercase; }
+  .del-delivered summary::-webkit-details-marker { display: none; }
+  .del-delivered summary::after { content: "Show"; font-size: 11px; letter-spacing: 0; font-weight: 600;
+    text-transform: none; color: var(--muted); }
+  .del-delivered[open] summary { margin-bottom: 8px; }
+  .del-delivered[open] summary::after { content: "Hide"; }
+  .del-delivered .del-count { font-variant-numeric: tabular-nums; text-transform: none; letter-spacing: 0;
+    font-weight: 600; }
   footer { text-align: center; color: var(--muted); font-size: 11px; margin-top: 10px; }
   .refreshing .grand { opacity: .7; }
   .ptr { text-align: center; color: var(--muted); font-size: 11px; height: 0; overflow: hidden;
@@ -349,6 +360,93 @@ function fmtDateOnly(s) {
   const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 12, 0, 0));
   return fmtDay(d);
 }
+function torontoYmd(d) {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit"
+  }).formatToParts(d);
+  const g = Object.fromEntries(parts.map(p => [p.type, p.value]));
+  return g.year + "-" + g.month + "-" + g.day;
+}
+function gradeShort(id) {
+  return ({ regular: "Reg", premium: "Prem", diesel: "Dsl", dyed_diesel: "Dyed" })[id] || id;
+}
+function groupDeliveries(rows) {
+  const map = new Map();
+  for (const r of rows) {
+    const key = [r.order_id || "", r.vendor || "", r.expected_date || "", r.expected_window || ""].join("|");
+    if (!map.has(key)) map.set(key, []);
+    map.get(key).push(r);
+  }
+  const siteRank = Object.fromEntries(SITES.map((s, i) => [s.id, i]));
+  const gradeRank = Object.fromEntries(GRADES.map((g, i) => [g.id, i]));
+  const groups = [];
+  for (const items of map.values()) {
+    items.sort((a, b) => (siteRank[a.site] - siteRank[b.site]) || (gradeRank[a.grade] - gradeRank[b.grade]));
+    groups.push(items);
+  }
+  return groups;
+}
+function deliveryCard(items, now, mode) {
+  const r0 = items[0];
+  const statuses = items.map(r => r.status);
+  const allArrived = statuses.every(s => s === "arrived_unconfirmed");
+  const allScheduled = statuses.every(s => s === "scheduled");
+  const allDelivered = statuses.every(s => s === "delivered");
+  const today = torontoYmd(now);
+  const overdue = allScheduled && r0.expected_date && r0.expected_date < today;
+  let chipCls = "scheduled";
+  let chipTxt = "Scheduled";
+  let meta = "";
+  if (mode === "delivered" || allDelivered) {
+    chipCls = "delivered";
+    chipTxt = "Delivered";
+    const conf = items.map(r => parseIso(r.delivered_confirmed_at)).filter(Boolean).sort((a, b) => b - a)[0];
+    const arr = items.map(r => parseIso(r.arrived_at_gauge)).filter(Boolean).sort((a, b) => a - b)[0];
+    const bits = [];
+    if (conf) bits.push("Confirmed " + fmtDayTime(conf));
+    else if (arr) bits.push("Arrived " + fmtDayTime(arr));
+    const bol = items.map(r => r.vendor_ref).find(Boolean);
+    bits.push(bol ? "BOL " + bol : "BOL —");
+    meta = bits.join(" · ");
+  } else if (allArrived) {
+    chipCls = "arrived_unconfirmed";
+    chipTxt = "Arrived on gauge";
+    const times = items.map(r => parseIso(r.arrived_at_gauge)).filter(Boolean).sort((a, b) => a - b);
+    meta = times.length ? "Arrived on gauge · " + fmtDayTime(times[0]) : "Arrived on gauge";
+  } else if (overdue) {
+    chipCls = "overdue";
+    chipTxt = "Overdue";
+    meta = "Overdue — awaiting gauge/confirmation";
+  } else if (allScheduled) {
+    chipCls = "scheduled";
+    chipTxt = "Scheduled";
+  } else {
+    chipCls = "partial";
+    chipTxt = "Partial arrival";
+    const waiting = items.filter(r => r.status === "scheduled").length;
+    const arrived = items.filter(r => r.status === "arrived_unconfirmed").length;
+    meta = arrived + " arrived on gauge · " + waiting + " awaiting gauge/confirmation";
+    if (waiting && r0.expected_date && r0.expected_date < today) {
+      meta += " · overdue";
+    }
+  }
+  const grades = items.map(r => {
+    const amt = litres(r.litres_ordered);
+    return `<span class="site">${r.site}</span> ${gradeShort(r.grade)} ${amt}`;
+  }).join(" · ");
+  const title = (r0.vendor || "Load") + (r0.expected_date ? " · " + fmtDateOnly(r0.expected_date) : "");
+  const win = r0.expected_window ? `<p class="del-window">${r0.expected_window}</p>` : "";
+  const metaHtml = meta ? `<p class="del-meta${overdue ? " overdue" : ""}">${meta}</p>` : "";
+  return `<article class="del-card">
+    <div class="del-card-head">
+      <h3>${title}</h3>
+      <span class="chip ${chipCls}">${chipTxt}</span>
+    </div>
+    ${win}
+    <p class="del-grades">${grades}</p>
+    ${metaHtml}
+  </article>`;
+}
 function renderDeliveries(rows, now) {
   const sec = $("deliveries");
   const upEl = $("delUpcoming");
@@ -367,67 +465,34 @@ function renderDeliveries(rows, now) {
       upcoming.push(r);
     }
   }
-  const statusRank = { arrived_unconfirmed: 0, scheduled: 1 };
-  const siteRank = Object.fromEntries(SITES.map((s, i) => [s.id, i]));
-  const gradeRank = Object.fromEntries(GRADES.map((g, i) => [g.id, i]));
-  const bySiteThenGrade = (a, b) =>
-    (siteRank[a.site] - siteRank[b.site]) ||
-    (gradeRank[a.grade] - gradeRank[b.grade]) ||
-    String(a.vendor || "").localeCompare(b.vendor || "");
-  upcoming.sort((a, b) => (statusRank[a.status] - statusRank[b.status]) || bySiteThenGrade(a, b));
-  delivered.sort((a, b) => {
-    const ta = (parseIso(a.delivered_confirmed_at) || parseIso(a.arrived_at_gauge) || 0);
-    const tb = (parseIso(b.delivered_confirmed_at) || parseIso(b.arrived_at_gauge) || 0);
-    return tb - ta || bySiteThenGrade(a, b);
+  const upGroups = groupDeliveries(upcoming).sort((a, b) => {
+    const da = a[0].expected_date || "";
+    const db = b[0].expected_date || "";
+    if (da !== db) return da.localeCompare(db);
+    const wa = a[0].expected_window || "";
+    const wb = b[0].expected_window || "";
+    if (wa !== wb) return wa.localeCompare(wb);
+    return String(a[0].vendor || "").localeCompare(b[0].vendor || "");
   });
-
-  function group(list) {
-    const out = [];
-    for (const s of SITES) {
-      const items = list.filter(r => r.site === s.id);
-      if (items.length) out.push({ site: s, items });
-    }
-    return out;
+  const dnGroups = groupDeliveries(delivered).sort((a, b) => {
+    const ta = Math.max(0, ...a.map(r => (parseIso(r.delivered_confirmed_at) || parseIso(r.arrived_at_gauge) || 0)));
+    const tb = Math.max(0, ...b.map(r => (parseIso(r.delivered_confirmed_at) || parseIso(r.arrived_at_gauge) || 0)));
+    return tb - ta;
+  });
+  upEl.innerHTML = upGroups.map(g => deliveryCard(g, now, "upcoming")).join("");
+  if (dnGroups.length) {
+    const n = dnGroups.length;
+    const label = n === 1 ? "1 load" : n + " loads";
+    dnEl.innerHTML = `<details class="del-delivered">
+      <summary>Delivered · last 7 days <span class="del-count">${label}</span></summary>
+      <div>${dnGroups.map(g => deliveryCard(g, now, "delivered")).join("")}</div>
+    </details>`;
+  } else {
+    dnEl.innerHTML = "";
   }
-  function rowHtml(r) {
-    const g = (GRADES.find(x => x.id === r.grade) || { label: r.grade }).label;
-    const amt = litres(r.litres_ordered) + " L";
-    const chip = `<span class="chip ${r.status}">${DEL_STATUS_LABEL[r.status] || r.status}</span>`;
-    const bits = [];
-    if (r.expected_date) {
-      bits.push("Expected " + fmtDateOnly(r.expected_date) + (r.expected_window ? " · " + r.expected_window : ""));
-    } else if (r.expected_window) {
-      bits.push(r.expected_window);
-    }
-    const arr = parseIso(r.arrived_at_gauge);
-    if (arr) bits.push("Arrived " + fmtDayTime(arr));
-    const conf = parseIso(r.delivered_confirmed_at);
-    if (r.status === "delivered" && conf) bits.push("Confirmed " + fmtDayTime(conf));
-    if (r.status === "delivered") {
-      bits.push(r.vendor_ref ? ("BOL " + r.vendor_ref) : "BOL —");
-      if (r.litres_delivered != null && r.litres_delivered !== "") {
-        bits.push(litres(r.litres_delivered) + " L delivered");
-      }
-    }
-    return `<div class="del-row">
-      <div class="del-main">
-        <div class="del-title">${r.vendor} ${g} · <span class="litres">${amt}</span></div>
-        <div class="del-meta">${bits.join(" · ")}</div>
-      </div>
-      ${chip}
-    </div>`;
-  }
-  function blockHtml(title, groups) {
-    if (!groups.length) return "";
-    const sites = groups.map(g =>
-      `<div class="del-site"><h4>${g.site.name}</h4>${g.items.map(rowHtml).join("")}</div>`
-    ).join("");
-    return `<div class="del-block"><h3>${title}</h3>${sites}</div>`;
-  }
-  upEl.innerHTML = blockHtml("Upcoming", group(upcoming));
-  dnEl.innerHTML = blockHtml("Delivered · last 7 days", group(delivered));
-  sec.hidden = !(upcoming.length || delivered.length);
+  sec.hidden = !(upGroups.length || dnGroups.length);
 }
+
 function parseTs(s) {
   if (!s) return null;
   const d = new Date(s);
@@ -888,6 +953,9 @@ try {
 applyView();
 bindAccFilters();
 window.addEventListener("hashchange", applyView);
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("./sw.js?v=8").catch(() => {});
+}
 load(false);
 </script>
 </body>
